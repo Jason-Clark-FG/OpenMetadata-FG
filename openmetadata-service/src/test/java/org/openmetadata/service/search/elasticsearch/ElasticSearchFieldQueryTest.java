@@ -37,6 +37,7 @@ import org.openmetadata.search.IndexMapping;
 import org.openmetadata.service.Entity;
 import org.openmetadata.service.resources.settings.SettingsCache;
 import org.openmetadata.service.search.SearchRepository;
+import org.openmetadata.service.search.SearchSortFilter;
 import org.openmetadata.service.search.elasticsearch.queries.ElasticQueryBuilder;
 import org.openmetadata.service.search.security.RBACConditionEvaluator;
 import org.openmetadata.service.security.listaccess.AccessScope;
@@ -81,7 +82,10 @@ class ElasticSearchFieldQueryTest {
 
   @Test
   void legacyFieldQueriesKeepEngineDefaultsAndCaseSensitiveMatching() throws Exception {
-    manager.searchByField("name", "Orders*", Entity.TABLE, false, 10, 5, null).close();
+    manager
+        .searchByField(
+            "name", "Orders*", Entity.TABLE, false, 10, 5, AccessScope.system("test-field-lookup"))
+        .close();
 
     assertEquals(List.of("table_search_index"), request.get().index());
     assertEquals(10, request.get().from());
@@ -96,7 +100,16 @@ class ElasticSearchFieldQueryTest {
   void sceneFieldQueriesApplyProjectionExistsAndDisabledHitCounting() throws Exception {
     manager
         .searchByFieldWithOptions(
-            "name", "Orders*", Entity.TABLE, false, 0, 5, List.of("id"), "lineage", false)
+            "name",
+            "Orders*",
+            Entity.TABLE,
+            false,
+            0,
+            5,
+            List.of("id"),
+            "lineage",
+            false,
+            AccessScope.system("unit-test"))
         .close();
 
     assertFalse(request.get().trackTotalHits().enabled());
@@ -116,7 +129,15 @@ class ElasticSearchFieldQueryTest {
   void sceneTermQueriesPreserveLiteralValuesAndCanCountHits() throws Exception {
     manager
         .searchByTerms(
-            "id", List.of("literal*", "literal?"), Entity.TABLE, true, 0, 5, List.of(), true)
+            "id",
+            List.of("literal*", "literal?"),
+            Entity.TABLE,
+            true,
+            0,
+            5,
+            List.of(),
+            true,
+            AccessScope.system("unit-test"))
         .close();
 
     assertTrue(request.get().trackTotalHits().enabled());
@@ -138,6 +159,31 @@ class ElasticSearchFieldQueryTest {
    * access policies itself; without them a denied caller reads documents the listing hides.
    */
   @Test
+  void offsetPageWithUnresolvedPolicyMatchesNothing() throws Exception {
+    SubjectContext reader = mock(SubjectContext.class);
+    ElasticSearchSearchManager restricted =
+        new ElasticSearchSearchManager(client, mock(RBACConditionEvaluator.class), "", null);
+    try (MockedStatic<SettingsCache> settings = mockStatic(SettingsCache.class)) {
+      settings
+          .when(() -> SettingsCache.getSetting(SettingsType.SEARCH_SETTINGS, SearchSettings.class))
+          .thenReturn(
+              new SearchSettings()
+                  .withGlobalSettings(new GlobalSettings().withEnableAccessControl(true)));
+      restricted.listWithOffset(
+          null,
+          10,
+          0,
+          Entity.TABLE,
+          new SearchSortFilter(null, null, null, null),
+          null,
+          null,
+          AccessScope.forUser(reader),
+          List.of());
+      assertTrue(requestJson().path("query").findValue("match_none") != null);
+    }
+  }
+
+  @Test
   void fieldQueriesCarryTheCallersAccessPolicies() throws Exception {
     SubjectContext caller = mock(SubjectContext.class);
     ElasticQueryBuilder policies = mock(ElasticQueryBuilder.class);
@@ -154,7 +200,9 @@ class ElasticSearchFieldQueryTest {
           .thenReturn(
               new SearchSettings()
                   .withGlobalSettings(new GlobalSettings().withEnableAccessControl(true)));
-      policyAware.searchByField("name", "Orders*", Entity.TABLE, false, 0, 5, caller).close();
+      policyAware
+          .searchByField("name", "Orders*", Entity.TABLE, false, 0, 5, AccessScope.forUser(caller))
+          .close();
     }
 
     assertTrue(requestJson().toString().contains("caller-policy"));
@@ -322,6 +370,44 @@ class ElasticSearchFieldQueryTest {
               AccessScope.system("unit-test"))
           .close();
       assertFalse(requestJson().toString().contains("scoped-policy"));
+
+      // 6. When enableAccessControl=false, RBAC policy clause is skipped per setting, while
+      // private-field refusal, _source email exclusion, audit-report and memory visibility still
+      // enforce for non-admin AccessScope.User
+      settings
+          .when(() -> SettingsCache.getSetting(SettingsType.SEARCH_SETTINGS, SearchSettings.class))
+          .thenReturn(
+              new SearchSettings()
+                  .withGlobalSettings(new GlobalSettings().withEnableAccessControl(false)));
+      assertThrows(
+          SearchException.class,
+          () ->
+              policyAware.searchByTerms(
+                  "email",
+                  List.of("a@b.com"),
+                  Entity.USER,
+                  false,
+                  0,
+                  5,
+                  List.of(),
+                  true,
+                  AccessScope.forUser(nonAdmin)));
+      policyAware
+          .searchByTerms(
+              "id",
+              List.of("u1"),
+              Entity.USER,
+              false,
+              0,
+              5,
+              List.of(),
+              true,
+              AccessScope.forUser(nonAdmin))
+          .close();
+      String aclOffJson = requestJson().toString();
+      assertFalse(aclOffJson.contains("scoped-policy"));
+      assertTrue(aclOffJson.contains(callerId.toString()));
+      assertEquals(List.of("email"), request.get().source().filter().excludes());
     }
   }
 

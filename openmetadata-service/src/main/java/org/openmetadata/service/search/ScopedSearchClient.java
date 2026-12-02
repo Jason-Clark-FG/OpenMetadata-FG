@@ -12,6 +12,7 @@
  */
 package org.openmetadata.service.search;
 
+import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
@@ -22,18 +23,21 @@ import java.util.function.Supplier;
 import org.openmetadata.schema.api.search.SearchSettings;
 import org.openmetadata.schema.dataInsight.custom.DataInsightCustomChart;
 import org.openmetadata.schema.dataInsight.custom.DataInsightCustomChartResultList;
+import org.openmetadata.schema.entity.context.ContextMemoryStatus;
 import org.openmetadata.schema.search.AggregationRequest;
 import org.openmetadata.schema.search.SearchRequest;
 import org.openmetadata.schema.tests.DataQualityReport;
+import org.openmetadata.service.Entity;
+import org.openmetadata.service.search.security.ContextMemorySearchVisibility;
 import org.openmetadata.service.search.security.PrivateSearchFields;
 import org.openmetadata.service.security.listaccess.AccessScope;
 import org.openmetadata.service.security.policyevaluator.SubjectContext;
 
 /**
  * Scope-bound read view over {@link SearchClient} that enforces a single non-null {@link
- * AccessScope}, canonical {@link PrivateSearchFields} reference validation, and optional
- * disabled-index guards across every search, aggregation, field/terms lookup, and Data Insight
- * read.
+ * AccessScope}, canonical {@link PrivateSearchFields} reference validation, and the disabled
+ * column-index guard uniformly across every search, aggregation, pagination, field/terms lookup,
+ * and Data Insight read.
  */
 public final class ScopedSearchClient {
   private final SearchClient delegate;
@@ -42,7 +46,11 @@ public final class ScopedSearchClient {
   private final Supplier<Response> emptyResponseSupplier;
 
   public ScopedSearchClient(SearchClient delegate, AccessScope scope) {
-    this(delegate, scope, index -> false, () -> Response.ok().build());
+    this(
+        delegate,
+        scope,
+        ScopedSearchClient::defaultDisabledIndexCheck,
+        SearchRepository::emptySearchResponse);
   }
 
   ScopedSearchClient(
@@ -57,6 +65,11 @@ public final class ScopedSearchClient {
         Objects.requireNonNull(emptyResponseSupplier, "emptyResponseSupplier");
   }
 
+  private static boolean defaultDisabledIndexCheck(String index) {
+    SearchRepository repository = Entity.getSearchRepository();
+    return repository != null && repository.targetsDisabledColumnIndex(index);
+  }
+
   public AccessScope scope() {
     return scope;
   }
@@ -68,7 +81,7 @@ public final class ScopedSearchClient {
     if (disabledIndexCheck.test(request.getIndex())) {
       response = emptyResponseSupplier.get();
     } else {
-      response = delegate.search(request, subject);
+      response = delegate.search(request, scope);
     }
     return response;
   }
@@ -76,7 +89,13 @@ public final class ScopedSearchClient {
   public SearchResultListMapper searchForExport(SearchRequest request) throws IOException {
     SubjectContext subject = scope.subjectOrNull();
     PrivateSearchFields.refuseReferences(subject, request);
-    return delegate.searchForExport(request, subject);
+    SearchResultListMapper result;
+    if (disabledIndexCheck.test(request.getIndex())) {
+      result = new SearchResultListMapper(List.of(), 0L);
+    } else {
+      result = delegate.searchForExport(request, scope);
+    }
+    return result;
   }
 
   public Response previewSearch(SearchRequest request, SearchSettings searchSettings)
@@ -87,13 +106,15 @@ public final class ScopedSearchClient {
     if (disabledIndexCheck.test(request.getIndex())) {
       response = emptyResponseSupplier.get();
     } else {
-      response = delegate.previewSearch(request, subject, searchSettings);
+      response = delegate.previewSearch(request, scope, searchSettings);
     }
     return response;
   }
 
   public Response searchBySourceUrl(String sourceUrl) throws IOException {
-    return delegate.searchBySourceUrl(sourceUrl, scope.subjectOrNull());
+    SubjectContext subject = scope.subjectOrNull();
+    PrivateSearchFields.refuseFieldReference(subject, "all", "sourceUrl");
+    return delegate.searchBySourceUrl(sourceUrl, scope);
   }
 
   public Response searchByField(
@@ -101,7 +122,13 @@ public final class ScopedSearchClient {
       throws IOException {
     SubjectContext subject = scope.subjectOrNull();
     PrivateSearchFields.refuseFieldReference(subject, index, fieldName);
-    return delegate.searchByField(fieldName, fieldValue, index, deleted, from, size, subject);
+    Response response;
+    if (disabledIndexCheck.test(index)) {
+      response = emptyResponseSupplier.get();
+    } else {
+      response = delegate.searchByField(fieldName, fieldValue, index, deleted, from, size, scope);
+    }
+    return response;
   }
 
   public Response searchByFieldWithOptions(
@@ -120,17 +147,24 @@ public final class ScopedSearchClient {
     if (requiredExistsField != null) {
       PrivateSearchFields.refuseFieldReference(subject, index, requiredExistsField);
     }
-    return delegate.searchByFieldWithOptions(
-        fieldName,
-        fieldValue,
-        index,
-        deleted,
-        from,
-        size,
-        sourceIncludes,
-        requiredExistsField,
-        trackTotalHits,
-        scope);
+    Response response;
+    if (disabledIndexCheck.test(index)) {
+      response = emptyResponseSupplier.get();
+    } else {
+      response =
+          delegate.searchByFieldWithOptions(
+              fieldName,
+              fieldValue,
+              index,
+              deleted,
+              from,
+              size,
+              sourceIncludes,
+              requiredExistsField,
+              trackTotalHits,
+              scope);
+    }
+    return response;
   }
 
   public Response searchByTerms(
@@ -145,8 +179,112 @@ public final class ScopedSearchClient {
       throws IOException {
     SubjectContext subject = scope.subjectOrNull();
     PrivateSearchFields.refuseFieldReference(subject, index, fieldName);
-    return delegate.searchByTerms(
-        fieldName, fieldValues, index, deleted, from, size, sourceIncludes, trackTotalHits, scope);
+    Response response;
+    if (disabledIndexCheck.test(index)) {
+      response = emptyResponseSupplier.get();
+    } else {
+      response =
+          delegate.searchByTerms(
+              fieldName,
+              fieldValues,
+              index,
+              deleted,
+              from,
+              size,
+              sourceIncludes,
+              trackTotalHits,
+              scope);
+    }
+    return response;
+  }
+
+  public SearchResultListMapper listWithOffset(
+      String filter,
+      int limit,
+      int offset,
+      String index,
+      SearchSortFilter searchSortFilter,
+      String q,
+      String queryString)
+      throws IOException {
+    return listWithOffset(
+        filter,
+        limit,
+        offset,
+        index,
+        searchSortFilter,
+        q,
+        queryString,
+        ContextMemorySearchVisibility.SEARCHABLE_STATUSES);
+  }
+
+  public SearchResultListMapper listWithOffset(
+      String filter,
+      int limit,
+      int offset,
+      String index,
+      SearchSortFilter searchSortFilter,
+      String q,
+      String queryString,
+      List<ContextMemoryStatus> memoryStatuses)
+      throws IOException {
+    SubjectContext subject = scope.subjectOrNull();
+    PrivateSearchFields.refuseQueryReference(subject, index, q);
+    PrivateSearchFields.refuseQueryReference(subject, index, queryString);
+    PrivateSearchFields.refuseQueryReference(subject, index, filter);
+    if (searchSortFilter != null) {
+      PrivateSearchFields.refuseFieldReference(subject, index, searchSortFilter.getSortField());
+      PrivateSearchFields.refuseFieldReference(subject, index, searchSortFilter.getThenSortField());
+    }
+    SearchResultListMapper result;
+    if (disabledIndexCheck.test(index)) {
+      result = new SearchResultListMapper(List.of(), 0L);
+    } else {
+      result =
+          delegate.listWithOffset(
+              filter,
+              limit,
+              offset,
+              index,
+              searchSortFilter,
+              q,
+              queryString,
+              scope,
+              memoryStatuses);
+    }
+    return result;
+  }
+
+  public SearchResultListMapper listWithDeepPagination(
+      String index,
+      String query,
+      String filter,
+      String[] fields,
+      SearchSortFilter searchSortFilter,
+      int size,
+      Object[] searchAfter)
+      throws IOException {
+    SubjectContext subject = scope.subjectOrNull();
+    PrivateSearchFields.refuseQueryReference(subject, index, query);
+    PrivateSearchFields.refuseQueryReference(subject, index, filter);
+    if (fields != null) {
+      for (String field : fields) {
+        PrivateSearchFields.refuseFieldReference(subject, index, field);
+      }
+    }
+    if (searchSortFilter != null) {
+      PrivateSearchFields.refuseFieldReference(subject, index, searchSortFilter.getSortField());
+      PrivateSearchFields.refuseFieldReference(subject, index, searchSortFilter.getThenSortField());
+    }
+    SearchResultListMapper result;
+    if (disabledIndexCheck.test(index)) {
+      result = new SearchResultListMapper(List.of(), 0L);
+    } else {
+      result =
+          delegate.listWithDeepPagination(
+              index, query, filter, fields, searchSortFilter, size, searchAfter, scope);
+    }
+    return result;
   }
 
   public Response aggregate(AggregationRequest request) throws IOException {
@@ -156,7 +294,7 @@ public final class ScopedSearchClient {
     if (disabledIndexCheck.test(request.getIndex())) {
       response = emptyResponseSupplier.get();
     } else {
-      response = delegate.aggregate(request, subject);
+      response = delegate.aggregate(request, scope);
     }
     return response;
   }
@@ -168,9 +306,15 @@ public final class ScopedSearchClient {
     PrivateSearchFields.refuseQueryReference(subject, index, query);
     PrivateSearchFields.refuseQueryReference(subject, index, filter);
     PrivateSearchFields.refuseReferences(subject, index, searchAggregation);
-    SearchAggregation safeAggregation =
-        PrivateSearchFields.withTopHitsSourceExcludes(subject, index, searchAggregation);
-    return delegate.aggregate(query, index, safeAggregation, filter, subject);
+    JsonObject result;
+    if (disabledIndexCheck.test(index)) {
+      result = Json.createObjectBuilder().build();
+    } else {
+      SearchAggregation safeAggregation =
+          PrivateSearchFields.withTopHitsSourceExcludes(subject, index, searchAggregation);
+      result = delegate.aggregate(query, index, safeAggregation, filter, scope);
+    }
+    return result;
   }
 
   public DataQualityReport genericAggregation(
@@ -178,19 +322,39 @@ public final class ScopedSearchClient {
     SubjectContext subject = scope.subjectOrNull();
     PrivateSearchFields.refuseQueryReference(subject, index, query);
     PrivateSearchFields.refuseReferences(subject, index, aggregationMetadata);
-    SearchAggregation safeAggregation =
-        PrivateSearchFields.withTopHitsSourceExcludes(subject, index, aggregationMetadata);
-    return delegate.genericAggregation(query, index, safeAggregation, subject);
+    DataQualityReport result;
+    if (disabledIndexCheck.test(index)) {
+      result = new DataQualityReport().withData(List.of());
+    } else {
+      SearchAggregation safeAggregation =
+          PrivateSearchFields.withTopHitsSourceExcludes(subject, index, aggregationMetadata);
+      result = delegate.genericAggregation(query, index, safeAggregation, scope);
+    }
+    return result;
   }
 
   public Response getEntityTypeCounts(SearchRequest request, String index) throws IOException {
     SubjectContext subject = scope.subjectOrNull();
     PrivateSearchFields.refuseReferences(subject, index, request);
-    return delegate.getEntityTypeCounts(request, index, subject);
+    Response response;
+    if (disabledIndexCheck.test(index)) {
+      response = emptyResponseSupplier.get();
+    } else {
+      response = delegate.getEntityTypeCounts(request, index, scope);
+    }
+    return response;
   }
 
   public DataInsightCustomChartResultList buildDIChart(
       DataInsightCustomChart diChart, long start, long end, boolean live) throws IOException {
-    return delegate.buildDIChart(diChart, start, end, live, scope.subjectOrNull());
+    SubjectContext subject = scope.subjectOrNull();
+    PrivateSearchFields.refuseReferences(subject, diChart, live);
+    DataInsightCustomChartResultList result;
+    if (disabledIndexCheck.test(PrivateSearchFields.resolveChartIndex(diChart, live))) {
+      result = new DataInsightCustomChartResultList().withResults(List.of());
+    } else {
+      result = delegate.buildDIChart(diChart, start, end, live, scope);
+    }
+    return result;
   }
 }
