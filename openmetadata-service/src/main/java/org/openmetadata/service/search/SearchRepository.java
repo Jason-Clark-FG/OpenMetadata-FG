@@ -4907,7 +4907,7 @@ public class SearchRepository {
     if (targetsDisabledColumnIndex(request.getIndex())) {
       return emptySearchResponse();
     }
-    return searchClient.search(request, subjectContext);
+    return searchClient.search(request, AccessScope.forUser(subjectContext));
   }
 
   /**
@@ -4942,7 +4942,8 @@ public class SearchRepository {
             .withFetchSource(false)
             .withTrackTotalHits(true)
             .withIncludeAggregations(false);
-    SearchResultListMapper countResult = searchClient.searchForExport(countRequest, subjectContext);
+    SearchResultListMapper countResult =
+        searchClient.searchForExport(countRequest, AccessScope.forUser(subjectContext));
     long total = countResult.getTotal();
     if (total > Integer.MAX_VALUE) {
       throw new IllegalStateException("Search results count exceeds supported maximum: " + total);
@@ -5006,7 +5007,8 @@ public class SearchRepository {
         batchRequest.withFrom(from);
       }
 
-      SearchResultListMapper batch = searchClient.searchForExport(batchRequest, subjectContext);
+      SearchResultListMapper batch =
+          searchClient.searchForExport(batchRequest, AccessScope.forUser(subjectContext));
 
       if (batch.getResults().isEmpty()) {
         break;
@@ -5087,7 +5089,7 @@ public class SearchRepository {
     if (targetsDisabledColumnIndex(request.getIndex())) {
       return emptySearchResponse();
     }
-    return searchClient.previewSearch(request, subjectContext, searchSettings);
+    return searchClient.previewSearch(request, AccessScope.forUser(subjectContext), searchSettings);
   }
 
   public Response searchWithNLQ(SearchRequest request, SubjectContext subjectContext)
@@ -5096,12 +5098,12 @@ public class SearchRepository {
     if (targetsDisabledColumnIndex(request.getIndex())) {
       return emptySearchResponse();
     }
-    return searchClient.searchWithNLQ(request, subjectContext);
+    return searchClient.searchWithNLQ(request, AccessScope.forUser(subjectContext));
   }
 
   public Response searchWithDirectQuery(SearchRequest request, SubjectContext subjectContext)
       throws IOException {
-    return searchClient.searchWithDirectQuery(request, subjectContext);
+    return searchClient.searchWithDirectQuery(request, AccessScope.forUser(subjectContext));
   }
 
   public Response getDocument(String indexName, UUID entityId) throws IOException {
@@ -5136,7 +5138,9 @@ public class SearchRepository {
         index.getIndexName(clusterAlias),
         searchSortFilter,
         q,
-        queryString);
+        queryString,
+        AccessScope.system("internal-entity-list"),
+        filter.getMemoryStatuses());
   }
 
   public SearchResultListMapper listWithOffset(
@@ -5158,7 +5162,7 @@ public class SearchRepository {
         searchSortFilter,
         q,
         queryString,
-        subjectContext,
+        AccessScope.forUser(subjectContext),
         filter.getMemoryStatuses());
   }
 
@@ -5179,12 +5183,13 @@ public class SearchRepository {
         fields,
         searchSortFilter,
         size,
-        searchAfter);
+        searchAfter,
+        AccessScope.system("internal-entity-pagination"));
   }
 
   public Response searchBySourceUrl(String sourceUrl, SubjectContext subjectContext)
       throws IOException {
-    return searchClient.searchBySourceUrl(sourceUrl, subjectContext);
+    return searchClient.searchBySourceUrl(sourceUrl, AccessScope.forUser(subjectContext));
   }
 
   public SearchLineageResult searchLineage(SearchLineageRequest lineageRequest) throws IOException {
@@ -5277,7 +5282,8 @@ public class SearchRepository {
 
   public Response searchDataQualityLineage(
       String fqn, int upstreamDepth, String queryFilter, boolean deleted) throws IOException {
-    return searchDataQualityLineage(fqn, upstreamDepth, queryFilter, deleted, null);
+    return searchClient.searchDataQualityLineage(
+        fqn, upstreamDepth, queryFilter, deleted, AccessScope.system("internal-quality-lineage"));
   }
 
   public Response searchDataQualityLineage(
@@ -5288,7 +5294,7 @@ public class SearchRepository {
       SubjectContext subjectContext)
       throws IOException {
     return searchClient.searchDataQualityLineage(
-        fqn, upstreamDepth, queryFilter, deleted, subjectContext);
+        fqn, upstreamDepth, queryFilter, deleted, AccessScope.forUser(subjectContext));
   }
 
   public Response searchSchemaEntityRelationship(
@@ -5342,7 +5348,7 @@ public class SearchRepository {
       throws IOException {
     PrivateSearchFields.refuseFieldReference(subjectContext, index, fieldName);
     return searchClient.searchByField(
-        fieldName, fieldValue, index, deleted, from, size, subjectContext);
+        fieldName, fieldValue, index, deleted, from, size, AccessScope.forUser(subjectContext));
   }
 
   public Response searchByFieldWithOptions(
@@ -5401,7 +5407,7 @@ public class SearchRepository {
     if (targetsDisabledColumnIndex(request.getIndex())) {
       return emptySearchResponse();
     }
-    return searchClient.aggregate(request);
+    return searchClient.aggregate(request, AccessScope.system("internal-aggregation"));
   }
 
   public Response aggregate(AggregationRequest request, SubjectContext subjectContext)
@@ -5410,24 +5416,29 @@ public class SearchRepository {
     if (targetsDisabledColumnIndex(request.getIndex())) {
       return emptySearchResponse();
     }
-    return searchClient.aggregate(request, subjectContext);
+    return searchClient.aggregate(request, AccessScope.forUser(subjectContext));
   }
 
   public Response getEntityTypeCounts(SearchRequest request, String index) throws IOException {
-    return searchClient.getEntityTypeCounts(request, index);
+    return searchClient.getEntityTypeCounts(
+        request, index, AccessScope.system("internal-entity-count"));
   }
 
   public Response getEntityTypeCounts(
       SearchRequest request, String index, SubjectContext subjectContext) throws IOException {
     PrivateSearchFields.refuseReferences(subjectContext, index, request);
-    return searchClient.getEntityTypeCounts(request, index, subjectContext);
+    return searchClient.getEntityTypeCounts(request, index, AccessScope.forUser(subjectContext));
   }
 
   public JsonObject aggregate(
       String query, String entityType, SearchAggregation searchAggregation, SearchListFilter filter)
       throws IOException {
     return searchClient.aggregate(
-        query, entityType, searchAggregation, filter.getCondition(entityType));
+        query,
+        entityType,
+        searchAggregation,
+        filter.getCondition(entityType),
+        AccessScope.system("internal-aggregation"));
   }
 
   public JsonObject aggregate(
@@ -5438,12 +5449,17 @@ public class SearchRepository {
       SubjectContext subjectContext)
       throws IOException {
     return searchClient.aggregate(
-        query, entityType, searchAggregation, filter.getCondition(entityType), subjectContext);
+        query,
+        entityType,
+        searchAggregation,
+        filter.getCondition(entityType),
+        AccessScope.forUser(subjectContext));
   }
 
   public DataQualityReport genericAggregation(
       String query, String index, SearchAggregation aggregationMetadata) throws IOException {
-    return searchClient.genericAggregation(query, index, aggregationMetadata);
+    return searchClient.genericAggregation(
+        query, index, aggregationMetadata, AccessScope.system("internal-aggregation"));
   }
 
   public DataQualityReport genericAggregation(
@@ -5452,7 +5468,8 @@ public class SearchRepository {
       SearchAggregation aggregationMetadata,
       SubjectContext subjectContext)
       throws IOException {
-    return searchClient.genericAggregation(query, index, aggregationMetadata, subjectContext);
+    return searchClient.genericAggregation(
+        query, index, aggregationMetadata, AccessScope.forUser(subjectContext));
   }
 
   public Response listDataInsightChartResult(
