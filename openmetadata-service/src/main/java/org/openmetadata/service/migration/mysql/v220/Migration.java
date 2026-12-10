@@ -18,6 +18,7 @@ import static org.openmetadata.service.migration.utils.DataMigrationStep.runOnce
 
 import org.openmetadata.service.migration.api.MigrationProcessImpl;
 import org.openmetadata.service.migration.utils.MigrationFile;
+import org.openmetadata.service.migration.utils.v220.DisplayNameSortKeys;
 import org.openmetadata.service.migration.utils.v220.FileColumnSearchSettingsMigration;
 import org.openmetadata.service.migration.utils.v220.OntologyShapePolicyRules;
 import org.openmetadata.service.migration.utils.v220.PersonalDateRecognizerMigration;
@@ -47,5 +48,10 @@ public class Migration extends MigrationProcessImpl {
         getVersion(),
         OntologyShapePolicyRules.STEP_NAME,
         () -> OntologyShapePolicyRules.addShapeResource(handle, MYSQL));
+    runOnce(
+        migrationDAO,
+        getVersion(),
+        DisplayNameSortKeys.STEP_NAME,
+        () -> DisplayNameSortKeys.addOnMysql(handle));
   }
 }
