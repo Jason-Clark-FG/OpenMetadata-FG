@@ -23,6 +23,7 @@ import { useLineageStore } from '../../hooks/useLineageStore';
 import { useSearchStore } from '../../hooks/useSearchStore';
 import { resetSettingsHashForTests } from '../../hooks/useSettingsHash';
 import { queryClient } from '../../queryClient';
+import APIClient from '../../rest/axiosClient';
 import '../../styles/globalStyles';
 import i18next from '../../utils/i18next/LocalUtil';
 import { recordImpact } from './impact';
@@ -60,8 +61,41 @@ const startOptions = {
   onUnhandledFrame: 'bypass',
 } as const;
 
+// TEMP DEBUG: remember who sent each empty index=all search.
+const strayStacks: string[] = [];
+APIClient.interceptors.request.use(
+  (config) => {
+    const params = config.params ?? {};
+    if (
+      String(config.url).includes('search/query') &&
+      params.index === 'all' &&
+      !params.q
+    ) {
+      strayStacks.push(
+        `${expect.getState().testPath} > ${
+          expect.getState().currentTestName
+        }\n${new Error().stack}`
+      );
+      strayStacks.splice(0, Math.max(0, strayStacks.length - 5));
+    }
+
+    return config;
+  },
+  undefined,
+  { synchronous: true }
+);
+
 const recordUnhandledApiCall = ({ request }: { request: Request }) => {
   const { pathname, searchParams } = new URL(request.url);
+  if (
+    pathname.includes('search/query') &&
+    searchParams.get('index') === 'all'
+  ) {
+    // eslint-disable-next-line no-console
+    console.log(
+      '[UNHANDLED-STRAY] last senders:\n' + strayStacks.join('\n----\n')
+    );
+  }
   // Only API traffic must be mocked; Vite module/asset requests pass through.
   if (pathname.startsWith('/api/')) {
     // index/q identify which picker a stray search came from.
