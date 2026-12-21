@@ -444,6 +444,8 @@ jest.mock('../../../utils/EntityPureUtils', () => ({
   getEntityBulkEditPath: jest.fn(),
 }));
 jest.mock('../../../utils/EntityNameUtils', () => ({
+  hasDistinctDisplayName: jest.requireActual('../../../utils/EntityNameUtils')
+    .hasDistinctDisplayName,
   getEntityName: jest
     .fn()
     .mockImplementation(({ displayName, name }) => displayName || name || ''),
@@ -789,6 +791,27 @@ describe('Test EntityTable Component', () => {
 
     expect(columnDisplayName[0].textContent).toBe('Comments');
     expect(columnName[0].textContent).toBe('comments');
+  });
+
+  it('should render the column name once when displayName matches it', async () => {
+    (getTableColumnsByFQN as jest.Mock).mockResolvedValue({
+      data: columnsWithDisplayName.map((column) => ({
+        ...column,
+        displayName: column.name,
+      })),
+      paging: { total: columnsWithDisplayName.length },
+    });
+    renderWithQueryClient(
+      <MemoryRouter>
+        <SchemaTable />
+      </MemoryRouter>
+    );
+
+    const columnNames = await screen.findAllByTestId('column-name');
+
+    expect(columnNames).toHaveLength(columnsWithDisplayName.length);
+    expect(columnNames[0].textContent).toBe('comments');
+    expect(screen.queryByTestId('column-display-name')).not.toBeInTheDocument();
   });
 
   it('should not render edit displayName button is table is deleted', async () => {

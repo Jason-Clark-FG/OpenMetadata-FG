@@ -11,7 +11,10 @@
  *  limitations under the License.
  */
 import { DEFAULT_DOMAIN_VALUE } from '../constants/constants';
-import { getDomainDisplayName } from './EntityNameUtils';
+import {
+  getDomainDisplayName,
+  hasDistinctDisplayName,
+} from './EntityNameUtils';
 
 jest.mock('../constants/constants', () => ({
   DEFAULT_DOMAIN_VALUE: 'All Domains',
@@ -30,6 +33,20 @@ jest.mock('i18next', () => ({
 }));
 
 describe('EntityNameUtils unit tests', () => {
+  describe('hasDistinctDisplayName', () => {
+    it.each([
+      [{ name: 'report_id', displayName: 'Sales Report' }, true],
+      [{ name: 'report_id', displayName: 'report_id' }, false],
+      [{ name: 'report_id', displayName: ' report_id ' }, false],
+      [{ name: 'report_id', displayName: '   ' }, false],
+      [{ name: 'report_id', displayName: '' }, false],
+      [{ name: 'report_id' }, false],
+      [undefined, false],
+    ])('returns the expected result for %o', (entity, expected) => {
+      expect(hasDistinctDisplayName(entity)).toBe(expected);
+    });
+  });
+
   describe('getDomainDisplayName', () => {
     it('should return entity name when activeDomainEntityRef is provided', () => {
       const mockEntityRef = {
