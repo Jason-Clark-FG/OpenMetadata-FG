@@ -89,7 +89,7 @@
     "@apidevtools/json-schema-ref-parser": "15.3.6",
     "@auth0/auth0-react": "^2.32.0",
     "@azure/msal-browser": "^3.25.0",
-    "@azure/msal-react": "^2.1.1",
+    "@azure/msal-react": "^5.9.1",
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-javascript": "^6.2.5",
