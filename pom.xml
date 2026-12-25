@@ -101,7 +101,7 @@
     <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
     <maven-source-plugin.version>3.4.0</maven-source-plugin.version>
     <jakarta.version>3.0.2</jakarta.version>
-    <jaxb.version>3.0.2</jaxb.version>
+    <jaxb.version>4.0.10</jaxb.version>
     <wiremock-standalone.version>2.15.0</wiremock-standalone.version>
     <jacoco-plugin.version>0.8.16</jacoco-plugin.version>
     <!-- Matches the Jdbi that dropwizard-jdbi3 is built against; its jdbi3-guava arrives at this
