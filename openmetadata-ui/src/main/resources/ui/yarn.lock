@@ -392,14 +392,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@apidevtools/json-schema-ref-parser@npm:15.3.6":
-  version: 15.3.6
-  resolution: "@apidevtools/json-schema-ref-parser@npm:15.3.6"
+"@apidevtools/json-schema-ref-parser@npm:16.1.9":
+  version: 16.1.9
+  resolution: "@apidevtools/json-schema-ref-parser@npm:16.1.9"
   dependencies:
-    js-yaml: "npm:^4.2.0"
+    js-yaml: "npm:^5.6.0"
   peerDependencies:
     "@types/json-schema": ^7.0.15
-  checksum: 10c0/05e81091d638ceae276cf96182a8737f9555a5129dea5067e1d0e4164d09d0ea6a48dea3c43e5d0f8fe2a8787b32b9f8ffb291494ed09449de7903bfb43784a6
+  checksum: 10c0/7f45f7ac924b5ede83865b4f6345b7cb660885b0db5e3c7446bc166adeaa8126662b9be091d4d68197daa275d567103632f7e5caaaecda24a91652180370f137
   languageName: node
   linkType: hard
 
@@ -13441,7 +13441,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"js-yaml@npm:^4.1.0, js-yaml@npm:^4.1.1, js-yaml@npm:^4.2.0":
+"js-yaml@npm:^4.1.0, js-yaml@npm:^4.1.1":
   version: 4.3.2
   resolution: "js-yaml@npm:4.3.2"
   dependencies:
@@ -15217,7 +15217,7 @@ __metadata:
     "@analytics/session-utils": "npm:^0.2.4"
     "@antv/g6": "npm:^5.1.1"
     "@antv/g6-extension-react": "npm:^0.2.6"
-    "@apidevtools/json-schema-ref-parser": "npm:15.3.6"
+    "@apidevtools/json-schema-ref-parser": "npm:16.1.9"
     "@auth0/auth0-react": "npm:^2.32.0"
     "@azure/msal-browser": "npm:^3.25.0"
     "@azure/msal-react": "npm:^2.1.1"
